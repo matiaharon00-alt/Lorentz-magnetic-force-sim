@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lorentz Force 3D Simulator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #0f0f1c;
+    color: #c0d0f0;
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-size: 14px;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── Canvas area ──────────────────────────────────── */
+  #canvas-area {
+    flex: 1;
+    position: relative;
+    min-width: 0;
+    cursor: grab;
+  }
+  #canvas-area.dragging { cursor: grabbing; }
+
+  #canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #title-overlay {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #788ab8;
+    font-size: 14px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #hud {
+    position: absolute;
+    bottom: 55px;
+    left: 12px;
+    background: #0c0e1a;
+    border: 1px solid #2a3050;
+    padding: 6px 12px 8px 10px;
+    border-radius: 4px;
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.75;
+    color: #b8ccf0;
+    pointer-events: none;
+  }
+
+  #progress-wrap {
+    position: absolute;
+    bottom: 28px;
+    left: 10px;
+    right: 10px;
+    pointer-events: none;
+  }
+  #progress-label { font-size: 11px; color: #505870; text-align: right; margin-bottom: 2px; }
+  #progress-track { background: #282d42; border-radius: 5px; height: 10px;
+                    border: 1px solid #505870; overflow: hidden; }
+  #progress-fill  { background: #50a0f0; height: 100%; width: 0%;
+                    border-radius: 5px; transition: width 0.05s linear; }
+
+  #hint {
+    position: absolute;
+    bottom: 6px;
+    left: 10px;
+    font-size: 11px;
+    color: #3a4560;
+    pointer-events: none;
+  }
+
+  #logo-img {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 15%;
+    height: auto;
+    pointer-events: none;
+    opacity: 0.82;
+  }
+
+  /* ── Control panel ────────────────────────────────── */
+  #panel {
+    width: 310px;
+    min-width: 310px;
+    background: #161828;
+    border-left: 2px solid #303248;
+    padding: 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .param-label {
+    font-size: 11px;
+    color: #7080a0;
+    margin-bottom: 4px;
+    margin-top: 10px;
+  }
+  .param-label:first-child { margin-top: 0; }
+
+  input[type="text"], input[type="number"] {
+    width: 100%;
+    background: #101220;
+    border: 1px solid #303460;
+    border-radius: 4px;
+    color: #c0d0f0;
+    padding: 6px 8px;
+    font-size: 14px;
+    outline: none;
+  }
+  input:focus { border-color: #4060b0; }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: #5090d0;
+    cursor: pointer;
+  }
+
+  .theta-row { display: flex; gap: 6px; align-items: center; }
+  .theta-row input[type="range"] { flex: 1; }
+  .theta-row input[type="text"]  { width: 58px; flex: none; }
+
+  .motion-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 5px;
+  }
+  .motion-linear   { background: #1a3020; color: #78c878; border: 1px solid #2a6035; }
+  .motion-helical  { background: #302010; color: #c8a050; border: 1px solid #604020; }
+  .motion-circular { background: #101830; color: #7898d8; border: 1px solid #203068; }
+
+  .sep { height: 1px; background: #282e48; margin: 10px 0; }
+
+  button {
+    background: #1e2640;
+    border: 1px solid #303a60;
+    border-radius: 4px;
+    color: #c0d0f0;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 7px 8px;
+    transition: background 0.12s;
+  }
+  button:hover   { background: #283260; }
+  button:active  { background: #304078; }
+  button:disabled { background: #141828; color: #404860; cursor: default; border-color: #222840; }
+
+  .mode-row  { display: flex; gap: 4px; }
+  .mode-row button { flex: 1; font-size: 12px; padding: 7px 2px; }
+
+  .two-row   { display: flex; gap: 4px; }
+  .two-row button { flex: 1; }
+
+  .three-row { display: flex; gap: 4px; }
+  .three-row button { flex: 1; }
+
+  .btn-row   { display: flex; gap: 4px; margin-top: 6px; }
+  .btn-row button { flex: 1; }
+  .reset-btn { width: 100%; margin-top: 4px; }
+  .speed-row { display: flex; gap: 4px; }
+  .speed-row button { flex: 1; font-size: 12px; padding: 6px 2px; }
+
+  #error-msg {
+    color: #cc4848;
+    font-size: 12px;
+    min-height: 16px;
+    margin-top: 6px;
+  }
+
+  #info-block {
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-size: 12px;
+    color: #7890b8;
+    margin-top: 8px;
+    line-height: 1.75;
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══ Canvas Area ═══ -->
+<div id="canvas-area">
+  <canvas id="canvas"></canvas>
+  <div id="title-overlay">Lorentz Force &nbsp; F = q(v &times; B) &nbsp;|&nbsp; m=1, |q|=1</div>
+  <img id="logo-img" src="../matimatix.png" alt="matimatix">
+  <div id="hud">
+    <div id="hud-motion">Motion: &mdash;</div>
+    <div id="hud-params">q=+1 &nbsp;|v|=1 &nbsp;|B|=1</div>
+    <div id="hud-pos">pos = (0.00, 0.00, 0.00)</div>
+    <div id="hud-F">|F| = 0.000</div>
+    <div id="hud-r">r = 0.000</div>
+    <div id="hud-omega">&omega; = 1.0 rad/s</div>
+  </div>
+  <div id="progress-wrap">
+    <div id="progress-label">0.0 / 4.0 s (anim)</div>
+    <div id="progress-track"><div id="progress-fill"></div></div>
+  </div>
+  <div id="hint">Space: play/pause &nbsp; R: reset &nbsp; F11: fullscreen &nbsp; Drag: orbit</div>
+</div>
+
+<!-- ═══ Control Panel ═══ -->
+<div id="panel">
+  <div class="param-label">Show which two vectors:</div>
+  <div class="mode-row">
+    <button class="mode-btn" data-mode="VB" id="btn-VB">V+B&rarr;F</button>
+    <button class="mode-btn" data-mode="VF" id="btn-VF">V+F&rarr;B</button>
+    <button class="mode-btn" data-mode="BF" id="btn-BF">B+F&rarr;V</button>
+  </div>
+
+  <div class="sep"></div>
+
+  <div class="param-label">Charge q</div>
+  <div class="two-row">
+    <button class="q-btn" data-q="1">+1</button>
+    <button class="q-btn" data-q="-1">&minus;1</button>
+  </div>
+
+  <div class="param-label">|v| magnitude</div>
+  <div class="three-row">
+    <button class="vmag-btn" data-v="1">1</button>
+    <button class="vmag-btn" data-v="2">2</button>
+    <button class="vmag-btn" data-v="3">3</button>
+  </div>
+
+  <div class="param-label">|B| magnitude</div>
+  <div class="three-row">
+    <button class="bmag-btn" data-b="1">1</button>
+    <button class="bmag-btn" data-b="2">2</button>
+    <button class="bmag-btn" data-b="3">3</button>
+  </div>
+
+  <div class="sep"></div>
+
+  <div class="param-label">Angle &theta; between v and B (0&ndash;90&deg;)</div>
+  <div class="theta-row">
+    <input type="range" id="theta-slider" min="0" max="90" step="1" value="45">
+    <input type="text"  id="theta-text"   value="45">
+  </div>
+  <div id="motion-badge" class="motion-badge motion-helical">Helical</div>
+
+  <div class="sep"></div>
+
+  <div class="param-label">Simulation Time (s)</div>
+  <input type="text" id="inp-anim" value="4.0">
+
+  <div class="sep"></div>
+
+  <div class="btn-row">
+    <button id="play-btn">&#9654; Play</button>
+    <button id="pause-btn">&#9646;&#9646; Pause</button>
+  </div>
+  <button class="reset-btn" id="reset-btn">&#8635; Reset</button>
+
+  <div class="sep"></div>
+
+  <div class="param-label">Slow Motion</div>
+  <div class="speed-row">
+    <button class="speed-btn" data-mult="1"   id="sp-1x">1x</button>
+    <button class="speed-btn" data-mult="0.5" id="sp-half">1/2x</button>
+    <button class="speed-btn" data-mult="0.2" id="sp-fifth">1/5x</button>
+  </div>
+
+  <div id="error-msg"></div>
+  <div id="info-block"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// Constants
+// ═══════════════════════════════════════════════════
+const TRAJ_N = 400;
+const SCALE  = 90;   // px per world unit
+
+const C = {
+  bg:       "#0f0f1c",
+  grid:     "#1e2235",
+  axisX:    "#dc4646",
+  axisY:    "#46c864",
+  axisZ:    "#4682dc",
+  velV:     "#50dcdc",  V_dim: "#285858",
+  magB:     "#4882e6",  B_dim: "#243260",
+  forceF:   "#f0a032",  F_dim: "#785018",
+  trajFull: "#2d3248",
+  trajLive: "#b4f078",
+  particle: "#e65050",
+  shine:    "#ffb0b0",
+};
+
+// ═══════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════
+const state = {
+  theta:        45,
+  qSign:        1,       // +1 or -1
+  vMag:         1,       // 1, 2, or 3
+  bMag:         1,       // 1, 2, or 3
+  mode:         "VB",
+  animDuration: 4.0,
+  speedMult:    1.0,
+  azimuth:      0.610,
+  elevation:    0.436,
+  wallTime:     0,
+  isPlaying:    false,
+  // Derived
+  thetaRad: 0, vPerp: 0, vPar: 0,
+  fMag: 0, radius: 0, pitch: 0, omega: 1,
+  motionType: "Helical",
+  trajectory: [],
+  tMaxPhys: 4 * Math.PI,
+  // Frame
+  frac: 0, curIdx: 0, curPos: [0, 0, 0],
+};
+
+// ═══════════════════════════════════════════════════
+// Physics
+// ═══════════════════════════════════════════════════
+function computeTrajectory(thetaDeg, qSign, vMag, bMag) {
+  // x(t) = r*sin(bMag*t)               — same for both q signs
+  // y(t) = qSign * r * (cos(bMag*t)-1) — flips with q sign
+  // z(t) = vMag*cos(theta)*t
+  const rad   = thetaDeg * Math.PI / 180;
+  const vPerp = Math.sin(rad);
+  const vPar  = Math.cos(rad);
+  const r     = bMag > 0 ? vMag * vPerp / bMag : 0;
+  const tMax  = bMag > 0 ? 4 * Math.PI / bMag  : 4 * Math.PI;
+  const pts = [];
+  for (let i = 0; i <= TRAJ_N; i++) {
+    const t  = (i / TRAJ_N) * tMax;
+    const bT = bMag * t;
+    const x  = vPerp < 1e-9 ? 0 : r * Math.sin(bT);
+    const y  = vPerp < 1e-9 ? 0 : -qSign * r * (Math.cos(bT) - 1);
+    const z  = vMag * vPar * t;
+    pts.push([x, y, z]);
+  }
+  return { pts, tMax };
+}
+
+function recompute() {
+  const theta = Math.max(0, Math.min(90, state.theta));
+  const rad   = theta * Math.PI / 180;
+  const vPerp = Math.sin(rad);
+  const vPar  = Math.cos(rad);
+
+  state.thetaRad  = rad;
+  state.vPerp     = vPerp;
+  state.vPar      = vPar;
+  state.omega     = state.qSign * state.bMag;   // signed rad/s
+  state.fMag      = Math.abs(state.qSign) * state.vMag * state.bMag * vPerp;
+  state.radius    = state.bMag > 0 ? state.vMag * vPerp / state.bMag : 0;
+  state.pitch     = state.bMag > 0 ? 2 * Math.PI * state.vMag * vPar / state.bMag : 0;
+  state.motionType = theta < 1 ? "Linear" : theta > 89 ? "Circular" : "Helical";
+
+  const { pts, tMax } = computeTrajectory(theta, state.qSign, state.vMag, state.bMag);
+  state.trajectory = pts;
+  state.tMaxPhys   = tMax;
+  updateFrameValues();
+}
+
+function updateFrameValues() {
+  const dur    = Math.max(state.animDuration, 0.1);
+  state.frac   = Math.min(state.wallTime / dur, 1.0);
+  const idx    = Math.min(Math.floor(state.frac * TRAJ_N), TRAJ_N);
+  state.curIdx = idx;
+  state.curPos = state.trajectory[idx] || [0, 0, 0];
+}
+
+function getFrameVectors() {
+  // Instantaneous v, B, F at current simulation time.
+  // Returns unit-normalised directions for display (magnitude 1).
+  const bT   = state.bMag * state.frac * state.tMaxPhys;
+  const vP   = state.vPerp;                // sin(theta)
+  const vPar = state.vPar;
+  const vM   = state.vMag;
+  const bM   = state.bMag;
+  const qS   = state.qSign;
+
+  // Physical velocity
+  let vx = 0, vy = 0;
+  if (vP > 1e-9) {
+    vx =  vM * vP * Math.cos(bT);
+    vy =  qS * vM * vP * Math.sin(bT);
+  }
+  const vz = vM * vPar;
+
+  // F = q(v×B), B along +Z: F = q*(vy*bM, -vx*bM, 0)
+  let fx = 0, fy = 0;
+  if (vP > 1e-9) {
+    fx = qS * vy * bM;
+    fy = -qS * vx * bM;
+  }
+
+  // Normalize each to unit length for display
+  function unit(ax, ay, az) {
+    const m = Math.sqrt(ax*ax + ay*ay + az*az);
+    return m < 1e-9 ? [ax, ay, az] : [ax/m, ay/m, az/m];
+  }
+  return {
+    v: unit(vx, vy, vz),
+    B: [0, 0, 1],          // always +Z direction
+    F: unit(-fx, -fy, 0),  // display opposite: swap +1 / -1 charge appearance
+  };
+}
+
+// ═══════════════════════════════════════════════════
+// Canvas & 3D projection
+// ═══════════════════════════════════════════════════
+const canvas = document.getElementById("canvas");
+const ctx    = canvas.getContext("2d");
+
+function resizeCanvas() {
+  const area = document.getElementById("canvas-area");
+  canvas.width  = area.clientWidth;
+  canvas.height = area.clientHeight;
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+function rotate3D(x, y, z) {
+  const cosA = Math.cos(state.azimuth),  sinA = Math.sin(state.azimuth);
+  const x1   = x * cosA + z * sinA;
+  const z1   = -x * sinA + z * cosA;
+  const y1   = y;
+  const cosE = Math.cos(state.elevation), sinE = Math.sin(state.elevation);
+  const y2   = y1 * cosE - z1 * sinE;
+  const z2   = y1 * sinE + z1 * cosE;
+  return [x1, y2, z2];
+}
+
+function project(x, y, z) {
+  const [rx, ry, depth] = rotate3D(x, y, z);
+  const cx = canvas.width  / 2;
+  const cy = canvas.height / 2;
+  return { sx: cx + rx * SCALE, sy: cy - ry * SCALE, depth };
+}
+
+// ═══════════════════════════════════════════════════
+// Drawing helpers
+// ═══════════════════════════════════════════════════
+function arrow2D(x1, y1, x2, y2, color, lw, headSize) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = lw;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  const ux = dx/len, uy = dy/len;
+  const px = -uy,    py = ux;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - ux*headSize + px*headSize*0.4, y2 - uy*headSize + py*headSize*0.4);
+  ctx.lineTo(x2 - ux*headSize - px*headSize*0.4, y2 - uy*headSize - py*headSize*0.4);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function dashedArrow2D(x1, y1, x2, y2, color) {
+  ctx.setLineDash([7, 5]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = 2;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.setLineDash([]);
+  arrow2D(x1, y1, x2, y2, color, 1, 7);
+}
+
+function drawArrow3D(ox, oy, oz, tx, ty, tz, color, label, dashed) {
+  const p0 = project(ox, oy, oz);
+  const p1 = project(tx, ty, tz);
+  if (dashed) {
+    dashedArrow2D(p0.sx, p0.sy, p1.sx, p1.sy, color);
+  } else {
+    arrow2D(p0.sx, p0.sy, p1.sx, p1.sy, color, 3, 11);
+  }
+  if (label) {
+    ctx.fillStyle = color;
+    ctx.font = "bold 13px 'Segoe UI', Tahoma, Arial, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, p1.sx + 7, p1.sy);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// Scene drawing
+// ═══════════════════════════════════════════════════
+function drawGrid() {
+  ctx.strokeStyle = C.grid;
+  ctx.lineWidth = 1;
+  for (let xi = -3; xi < 5; xi++) {
+    for (let zi = -3; zi < 5; zi++) {
+      const corners = [
+        project(xi,   0, zi),   project(xi+1, 0, zi),
+        project(xi+1, 0, zi+1), project(xi,   0, zi+1),
+      ];
+      ctx.beginPath();
+      corners.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else         ctx.lineTo(p.sx, p.sy);
+      });
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+}
+
+function drawCompass() {
+  // Small XYZ orientation indicator in top-right corner
+  const margin = 52;
+  const ox = canvas.width - margin;
+  const oy = margin;
+  const arm = 34;
+
+  // Background circle
+  ctx.beginPath();
+  ctx.arc(ox, oy, margin - 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#0d111e";
+  ctx.fill();
+  ctx.strokeStyle = "#2d3452";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Project unit axis vectors, sort back-to-front
+  const axes = [
+    { w: [1,0,0], color: C.axisX, label: "X" },
+    { w: [0,1,0], color: C.axisY, label: "Y" },
+    { w: [0,0,1], color: C.axisZ, label: "Z" },
+  ];
+  const proj = axes.map(a => {
+    const [rx, ry, depth] = rotate3D(...a.w);
+    return { ...a, rx, ry, depth };
+  });
+  proj.sort((a, b) => a.depth - b.depth);
+
+  proj.forEach(a => {
+    const ex = ox + a.rx * arm;
+    const ey = oy - a.ry * arm;
+    arrow2D(ox, oy, ex, ey, a.color, 2, 7);
+    ctx.fillStyle = a.color;
+    ctx.font = "bold 11px 'Segoe UI', Tahoma, Arial, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(a.label, ex + 3, ey);
+  });
+}
+
+function dashedFor(key) {
+  if (state.mode === "VB") return key === "F";
+  if (state.mode === "VF") return key === "B";
+  if (state.mode === "BF") return key === "V";
+  return false;
+}
+
+function drawVectors() {
+  // Draw V, B, F from the particle's current position with live directions
+  const [ox, oy, oz] = state.curPos;
+  const { v, B, F }  = getFrameVectors();
+
+  const vD = dashedFor("V"), bD = dashedFor("B"), fD = dashedFor("F");
+  const vC = vD ? C.V_dim  : C.velV;
+  const bC = bD ? C.B_dim  : C.magB;
+  const fC = fD ? C.F_dim  : C.forceF;
+
+  const vL = vD ? "v (derived)" : "v";
+  const bL = bD ? "B (derived)" : "B";
+  const fL = fD ? "F (derived)" : "F=q(v\u00d7B)";
+
+  drawArrow3D(ox, oy, oz, ox+v[0], oy+v[1], oz+v[2], vC, vL, vD);
+  drawArrow3D(ox, oy, oz, ox+B[0], oy+B[1], oz+B[2], bC, bL, bD);
+  if (state.fMag > 0.01) {
+    drawArrow3D(ox, oy, oz, ox+F[0], oy+F[1], oz+F[2], fC, fL, fD);
+  }
+}
+
+function drawTrajectory() {
+  const pts = state.trajectory;
+  if (pts.length < 2) return;
+
+  // Full dim trail
+  ctx.strokeStyle = C.trajFull;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const s = project(p[0], p[1], p[2]);
+    if (i === 0) ctx.moveTo(s.sx, s.sy);
+    else         ctx.lineTo(s.sx, s.sy);
+  });
+  ctx.stroke();
+
+  // Active bright trail
+  const end = Math.max(state.curIdx, 1);
+  if (end >= 2) {
+    ctx.strokeStyle = C.trajLive;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < end; i++) {
+      const s = project(pts[i][0], pts[i][1], pts[i][2]);
+      if (i === 0) ctx.moveTo(s.sx, s.sy);
+      else         ctx.lineTo(s.sx, s.sy);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawParticle() {
+  const [px, py, pz] = state.curPos;
+  const s = project(px, py, pz);
+  const r = 10;
+  ctx.beginPath();
+  ctx.arc(s.sx, s.sy, r, 0, Math.PI * 2);
+  ctx.fillStyle = C.particle;
+  ctx.fill();
+  ctx.strokeStyle = "#902020";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(s.sx - r/3, s.sy - r/3, r/3, 0, Math.PI * 2);
+  ctx.fillStyle = C.shine;
+  ctx.fill();
+}
+
+function drawScene() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  drawGrid();
+  drawTrajectory();
+  drawVectors();
+  drawParticle();
+  drawCompass();   // top-right compass last so it's always on top
+}
+
+// ═══════════════════════════════════════════════════
+// HUD / UI updates
+// ═══════════════════════════════════════════════════
+const MOTION_CLASSES = {
+  Linear: "motion-linear", Helical: "motion-helical", Circular: "motion-circular"
+};
+
+function updateHUD() {
+  const [px, py, pz] = state.curPos;
+  const mc    = MOTION_CLASSES[state.motionType] || "motion-helical";
+  const badge = document.getElementById("motion-badge");
+  badge.textContent = state.motionType;
+  badge.className   = "motion-badge " + mc;
+
+  const qStr = state.qSign > 0 ? "+1" : "&minus;1";
+  document.getElementById("hud-motion").textContent =
+    `Motion: ${state.motionType}`;
+  document.getElementById("hud-params").innerHTML =
+    `q=${qStr} &nbsp;|v|=${state.vMag} &nbsp;|B|=${state.bMag}`;
+  document.getElementById("hud-pos").textContent =
+    `pos = (${px.toFixed(2)}, ${py.toFixed(2)}, ${pz.toFixed(2)})`;
+  document.getElementById("hud-F").textContent =
+    `|F| = ${state.fMag.toFixed(3)}`;
+  document.getElementById("hud-r").textContent =
+    `r = ${state.radius.toFixed(3)}`;
+  document.getElementById("hud-omega").innerHTML =
+    `&omega; = ${state.omega.toFixed(1)} rad/s`;
+}
+
+function updateInfoBlock() {
+  const s    = state;
+  const qStr = s.qSign > 0 ? "+1" : "&minus;1";
+  const lines = [
+    `m=1 &nbsp;q=${qStr} &nbsp;|v|=${s.vMag} &nbsp;|B|=${s.bMag}`,
+    "F = q(v&times;B)",
+    `|F| = |q||v||B|sin&theta; = ${s.fMag.toFixed(3)}`,
+    `&omega; = qB/m = ${s.omega.toFixed(1)} rad/s`,
+    `r = m|v|sin&theta;/(|q||B|) = ${s.radius.toFixed(3)}`,
+    `pitch = 2&pi;|v|cos&theta;/|&omega;| = ${s.pitch.toFixed(3)}`,
+  ];
+  document.getElementById("info-block").innerHTML = lines.join("<br>");
+}
+
+function updateProgress() {
+  const dur = Math.max(state.animDuration, 0.1);
+  const pct = (state.wallTime / dur) * 100;
+  document.getElementById("progress-fill").style.width = pct + "%";
+  document.getElementById("progress-label").textContent =
+    `${state.wallTime.toFixed(1)} / ${dur.toFixed(1)} s (anim)`;
+}
+
+function refreshModeBtns() {
+  document.querySelectorAll(".mode-btn").forEach(btn => {
+    btn.disabled = (btn.dataset.mode === state.mode);
+  });
+}
+function refreshQBtns() {
+  document.querySelectorAll(".q-btn").forEach(btn => {
+    btn.disabled = (parseInt(btn.dataset.q) === state.qSign);
+  });
+}
+function refreshVmagBtns() {
+  document.querySelectorAll(".vmag-btn").forEach(btn => {
+    btn.disabled = (parseInt(btn.dataset.v) === state.vMag);
+  });
+}
+function refreshBmagBtns() {
+  document.querySelectorAll(".bmag-btn").forEach(btn => {
+    btn.disabled = (parseInt(btn.dataset.b) === state.bMag);
+  });
+}
+function refreshSpeedBtns() {
+  document.querySelectorAll(".speed-btn").forEach(btn => {
+    btn.disabled = (parseFloat(btn.dataset.mult) === state.speedMult);
+  });
+}
+
+// ═══════════════════════════════════════════════════
+// Sim control
+// ═══════════════════════════════════════════════════
+function setError(msg) { document.getElementById("error-msg").textContent = msg; }
+
+function syncInputs() {
+  const thetaStr = document.getElementById("theta-text").value.trim();
+  const animStr  = document.getElementById("inp-anim").value.trim();
+
+  const theta = parseFloat(thetaStr);
+  if (!isFinite(theta) || theta < 0 || theta > 90) {
+    setError("Angle must be 0\u201390\u00b0"); return false;
+  }
+  const dur = parseFloat(animStr);
+  if (!isFinite(dur) || dur < 0.5) { setError("Sim time must be \u2265 0.5 s"); return false; }
+  if (dur > 60)                    { setError("Sim time max 60 s"); return false; }
+
+  state.theta        = theta;
+  state.animDuration = dur;
+  recompute();
+  setError("");
+  return true;
+}
+
+function resetSim() {
+  state.wallTime  = 0;
+  state.isPlaying = false;
+  updateFrameValues();
+}
+
+function playSim() {
+  if (!syncInputs()) return;
+  const dur = Math.max(state.animDuration, 0.1);
+  if (state.wallTime >= dur) resetSim();
+  state.isPlaying = true;
+}
+
+// ═══════════════════════════════════════════════════
+// Main loop
+// ═══════════════════════════════════════════════════
+let lastTime = null;
+
+function loop(ts) {
+  if (lastTime === null) lastTime = ts;
+  let dt = (ts - lastTime) / 1000;
+  lastTime = ts;
+  dt = Math.min(dt, 1/30);
+
+  if (state.isPlaying) {
+    const dur = Math.max(state.animDuration, 0.1);
+    state.wallTime = Math.min(state.wallTime + dt * state.speedMult, dur);
+    updateFrameValues();
+    if (state.wallTime >= dur) state.isPlaying = false;
+  }
+
+  drawScene();
+  updateHUD();
+  updateInfoBlock();
+  updateProgress();
+  requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════
+// Mouse drag orbit
+// ═══════════════════════════════════════════════════
+let isDragging = false, lastMX = 0, lastMY = 0;
+const canvasArea = document.getElementById("canvas-area");
+
+canvasArea.addEventListener("mousedown", e => {
+  isDragging = true;
+  lastMX = e.clientX; lastMY = e.clientY;
+  canvasArea.classList.add("dragging");
+});
+document.addEventListener("mouseup", () => {
+  isDragging = false;
+  canvasArea.classList.remove("dragging");
+});
+document.addEventListener("mousemove", e => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastMX;
+  const dy = e.clientY - lastMY;
+  lastMX = e.clientX; lastMY = e.clientY;
+  state.azimuth   += dx * 0.008;
+  state.elevation  = Math.max(-Math.PI/2 + 0.05,
+                     Math.min( Math.PI/2 - 0.05, state.elevation - dy * 0.008));
+});
+
+canvasArea.addEventListener("touchstart", e => {
+  if (e.touches.length === 1) {
+    isDragging = true;
+    lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+  }
+}, { passive: true });
+document.addEventListener("touchend", () => { isDragging = false; });
+document.addEventListener("touchmove", e => {
+  if (!isDragging || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - lastMX;
+  const dy = e.touches[0].clientY - lastMY;
+  lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+  state.azimuth   += dx * 0.008;
+  state.elevation  = Math.max(-Math.PI/2 + 0.05,
+                     Math.min( Math.PI/2 - 0.05, state.elevation - dy * 0.008));
+}, { passive: true });
+
+// ═══════════════════════════════════════════════════
+// Event listeners
+// ═══════════════════════════════════════════════════
+document.getElementById("play-btn").addEventListener("click", playSim);
+document.getElementById("pause-btn").addEventListener("click", () => { state.isPlaying = false; });
+document.getElementById("reset-btn").addEventListener("click", () => { syncInputs(); resetSim(); });
+
+document.querySelectorAll(".mode-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.mode = btn.dataset.mode;
+    refreshModeBtns();
+  });
+});
+
+document.querySelectorAll(".q-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.qSign = parseInt(btn.dataset.q);
+    recompute(); resetSim(); refreshQBtns();
+  });
+});
+
+document.querySelectorAll(".vmag-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.vMag = parseInt(btn.dataset.v);
+    recompute(); resetSim(); refreshVmagBtns();
+  });
+});
+
+document.querySelectorAll(".bmag-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.bMag = parseInt(btn.dataset.b);
+    recompute(); resetSim(); refreshBmagBtns();
+  });
+});
+
+document.querySelectorAll(".speed-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.speedMult = parseFloat(btn.dataset.mult);
+    refreshSpeedBtns();
+  });
+});
+
+const sliderEl   = document.getElementById("theta-slider");
+const thetaTextEl = document.getElementById("theta-text");
+
+sliderEl.addEventListener("input", () => {
+  thetaTextEl.value = sliderEl.value;
+  state.theta = parseFloat(sliderEl.value);
+  recompute(); resetSim(); setError("");
+});
+thetaTextEl.addEventListener("change", () => {
+  const v = parseFloat(thetaTextEl.value);
+  if (isFinite(v) && v >= 0 && v <= 90) {
+    sliderEl.value = v;
+    state.theta = v;
+    recompute(); resetSim(); setError("");
+  }
+});
+
+document.getElementById("inp-anim").addEventListener("change", syncInputs);
+
+document.addEventListener("keydown", e => {
+  if (document.activeElement.tagName === "INPUT") return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    state.isPlaying ? (state.isPlaying = false) : playSim();
+  } else if (e.key === "r" || e.key === "R") {
+    syncInputs(); resetSim();
+  } else if (e.key === "F11") {
+    e.preventDefault();
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+});
+
+// ═══════════════════════════════════════════════════
+// Init
+// ═══════════════════════════════════════════════════
+recompute();
+refreshModeBtns();
+refreshQBtns();
+refreshVmagBtns();
+refreshBmagBtns();
+refreshSpeedBtns();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
